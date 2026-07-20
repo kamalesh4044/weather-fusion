@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Weather Forecast Fusion</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .search-container {
+            display: flex; gap: 1rem; align-items: center; background: rgba(255,255,255,0.05);
+            padding: 0.5rem; border-radius: 12px; border: 1px solid var(--glass-border);
+            margin-right: auto; margin-left: 2rem;
+            transition: all 0.3s ease;
+        }
+        .search-container:focus-within { border-color: var(--accent); background: rgba(255,255,255,0.1); box-shadow: 0 0 15px rgba(56, 189, 248, 0.2); }
+        .search-input {
+            background: transparent; border: none; color: white; padding: 0.5rem 1rem;
+            font-family: 'Outfit', sans-serif; font-size: 1rem; outline: none; width: 200px;
+        }
+        .search-input::placeholder { color: var(--text-secondary); }
+        .search-btn {
+            background: var(--accent); border: none; color: white; padding: 0.5rem 1rem;
+            border-radius: 8px; cursor: pointer; font-weight: 600; transition: background 0.3s;
+        }
+        .search-btn:hover { background: var(--accent-hover); }
+        
+        .pulse-dot {
+            display: inline-block; width: 8px; height: 8px; background: var(--success);
+            border-radius: 50%; margin-right: 6px; box-shadow: 0 0 8px var(--success);
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,0.7); } 70% { box-shadow: 0 0 0 10px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
+    </style>
+</head>
+<body>
+    <div class="background-animation">
+        <div class="circle circle-1"></div>
+        <div class="circle circle-2"></div>
+        <div class="circle circle-3"></div>
+    </div>
+    
+    <div class="container dashboard">
+        <header>
+            <div class="logo">🌦️ ForecastFusion</div>
+            <div class="search-container">
+                <input type="text" id="city-input" class="search-input" placeholder="Enter city name..." value="London">
+                <button id="search-btn" class="search-btn">Search</button>
+            </div>
+            <nav>
+                <a href="/">Home</a>
+                <a href="#" id="refresh-btn" class="btn-primary">Sync Live Data</a>
+            </nav>
+        </header>
+
+        <main class="dashboard-content">
+            <div class="glass-panel">
+                <div class="panel-header">
+                    <h2><span id="city-title">London</span> Live Forecast Hub</h2>
+                    <span style="color: var(--success); font-weight: 600; font-size: 0.9rem; background: rgba(52,211,153,0.1); padding: 0.4rem 1rem; border-radius: 20px; display: flex; align-items: center;">
+                        <span class="pulse-dot"></span> Live Connection Active
+                    </span>
+                </div>
+                
+                <div class="metrics-grid">
+                    <div class="metric-card">
+                        <i>🌡️</i>
+                        <span>Current Temp</span>
+                        <strong id="cur-temp">--°C</strong>
+                    </div>
+                    <div class="metric-card">
+                        <i>💧</i>
+                        <span>Humidity</span>
+                        <strong id="cur-hum">--%</strong>
+                    </div>
+                    <div class="metric-card">
+                        <i>💨</i>
+                        <span>Wind Speed</span>
+                        <strong id="cur-wind">-- km/h</strong>
+                    </div>
+                </div>
+
+                <div class="chart-container">
+                    <canvas id="forecastChart"></canvas>
+                </div>
+                
+                <div id="loading" class="loading-overlay">
+                    <div class="spinner"></div>
+                    <p style="color: #fff; font-weight: 600; letter-spacing: 1px;">Fetching Global Meteorological Data...</p>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        let forecastChart;
+
+        async function fetchForecast(city = "London") {
+            const loading = document.getElementById('loading');
+            loading.style.display = 'flex';
+            
+            try {
+                const response = await fetch(`/live-forecast?city=${encodeURIComponent(city)}`);
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    document.getElementById('city-title').innerText = data.city;
+                    document.getElementById('city-input').value = data.city.split(',')[0];
+                    updateChart(data.history, data.forecast);
+                    updateMetrics(data.history, data.forecast);
+                } else {
+                    alert('Error: ' + data.message);
+                }
+            } catch (error) {
+                console.error("Failed to fetch forecast:", error);
+                alert("Failed to fetch forecast. Please try again.");
+            } finally {
+                loading.style.display = 'none';
+            }
+        }
+
+        function updateMetrics(history, forecast) {
+            const currentData = history[history.length - 1] || forecast[0];
+            if (currentData) {
+                // Add quick flip animation
+                const cards = document.querySelectorAll('.metric-card strong');
+                cards.forEach(card => card.style.opacity = '0');
+                
+                setTimeout(() => {
+                    document.getElementById('cur-temp').innerText = currentData.temperature + "°C";
+                    document.getElementById('cur-hum').innerText = currentData.humidity + "%";
+                    document.getElementById('cur-wind').innerText = currentData.wind_speed + " km/h";
+                    cards.forEach(card => {
+                        card.style.transition = 'opacity 0.5s ease';
+                        card.style.opacity = '1';
+                    });
+                }, 200);
+            }
+        }
+
+        function updateChart(history, forecast) {
+            const ctx = document.getElementById('forecastChart').getContext('2d');
+            
+            const historyLabels = history.map(d => d.time);
+            const historyData = history.map(d => d.temperature);
+            
+            const forecastLabels = forecast.map(d => d.time);
+            const forecastData = forecast.map(d => d.temperature);
+            
+            const allLabels = [...historyLabels, ...forecastLabels];
+            
+            const historyPlot = new Array(allLabels.length).fill(null);
+            for(let i=0; i<history.length; i++) historyPlot[i] = historyData[i];
+            
+            const forecastPlot = new Array(allLabels.length).fill(null);
+            forecastPlot[history.length - 1] = historyData[history.length - 1];
+            for(let i=0; i<forecast.length; i++) forecastPlot[history.length + i] = forecastData[i];
+
+            if (forecastChart) {
+                forecastChart.destroy();
+            }
+
+            const historyGradient = ctx.createLinearGradient(0, 0, 0, 400);
+            historyGradient.addColorStop(0, 'rgba(56, 189, 248, 0.5)');
+            historyGradient.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+
+            const forecastGradient = ctx.createLinearGradient(0, 0, 0, 400);
+            forecastGradient.addColorStop(0, 'rgba(129, 140, 248, 0.5)');
+            forecastGradient.addColorStop(1, 'rgba(129, 140, 248, 0.0)');
+
+            forecastChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: allLabels,
+                    datasets: [
+                        {
+                            label: 'Recorded Temp (°C)',
+                            data: historyPlot,
+                            borderColor: '#38bdf8',
+                            backgroundColor: historyGradient,
+                            borderWidth: 3,
+                            tension: 0.4,
+                            pointRadius: 0,
+                            pointHoverRadius: 6,
+                            fill: true
+                        },
+                        {
+                            label: 'Forecasted Temp (°C)',
+                            data: forecastPlot,
+                            borderColor: '#818cf8',
+                            backgroundColor: forecastGradient,
+                            borderWidth: 3,
+                            borderDash: [6, 6],
+                            tension: 0.4,
+                            pointRadius: 0,
+                            pointHoverRadius: 6,
+                            fill: true
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    animation: { duration: 1500, easing: 'easeOutQuart' },
+                    plugins: {
+                        legend: { position: 'top', align: 'end', labels: { color: '#e2e8f0', font: { family: "'Outfit', sans-serif", size: 13, weight: '600' }, usePointStyle: true, padding: 20 } },
+                        tooltip: { backgroundColor: 'rgba(15, 23, 42, 0.9)', titleFont: { family: "'Outfit', sans-serif", size: 14, weight: '700' }, bodyFont: { family: "'Outfit', sans-serif", size: 13 }, padding: 12, cornerRadius: 8, borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1 }
+                    },
+                    scales: {
+                        x: { grid: { color: 'rgba(255, 255, 255, 0.03)', drawBorder: false }, ticks: { color: '#94a3b8', font: { family: "'Outfit', sans-serif", size: 11 }, maxTicksLimit: 10, callback: function(value) { return this.getLabelForValue(value).substring(5, 16); } } },
+                        y: { grid: { color: 'rgba(255, 255, 255, 0.05)', drawBorder: false }, ticks: { color: '#94a3b8', font: { family: "'Outfit', sans-serif", size: 12 }, padding: 10 } }
+                    }
+                }
+            });
+        }
+
+        document.getElementById('refresh-btn').addEventListener('click', (e) => {
+            e.preventDefault();
+            const city = document.getElementById('city-input').value || "London";
+            fetchForecast(city);
+        });
+
+        document.getElementById('search-btn').addEventListener('click', () => {
+            const city = document.getElementById('city-input').value;
+            if(city) fetchForecast(city);
+        });
+
+        document.getElementById('city-input').addEventListener('keypress', (e) => {
+            if(e.key === 'Enter') {
+                const city = e.target.value;
+                if(city) fetchForecast(city);
+            }
+        });
+
+        fetchForecast("London");
+    </script>
+</body>
+</html>
